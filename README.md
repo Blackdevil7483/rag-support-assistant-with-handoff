@@ -8,6 +8,14 @@
 
 Python standard library only. An LLM (Groq, Gemini or a local Ollama, all free) makes the answers read better, but it's optional: offline, the assistant quotes the relevant sentences directly.
 
+**Who it's for:** support teams that want a bot to take the repetitive questions, but can't afford it inventing policies, and need the hard cases handed over cleanly.
+
+## See it run
+
+One question answered from the docs with its source, then a refund request handed off to a person with a summary:
+
+![chat with handoff](docs/p3-chat.png)
+
 ---
 
 ## How it decides
@@ -80,6 +88,12 @@ curl -s localhost:8000/chat -d '{"message": "How do I turn on 2FA?"}'
 ```
 
 Send the returned `session_id` with the next message to continue the same conversation. `GET /handoffs` lists open tickets.
+
+To run it in Docker (the container listens on `0.0.0.0`):
+
+```bash
+docker build -t support-assistant . && docker run -p 8000:8000 --env-file .env support-assistant
+```
 
 ### Using your own docs
 
