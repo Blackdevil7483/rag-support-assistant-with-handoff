@@ -1,0 +1,14 @@
+[project]
+name = "rag-support-assistant-with-handoff"
+version = "0.1.0"
+description = "Support assistant that answers only from your docs, cites sources, and hands off to a human when the answer isn't there."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
