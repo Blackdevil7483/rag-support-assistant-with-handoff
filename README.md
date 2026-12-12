@@ -172,6 +172,16 @@ tests/              34 tests, model mocked, no network
 
 For a few dozen to a few hundred help articles, keyword search with decent tokenisation is fast, free, deterministic and good at exact product terms ("SEPA", "2FA", "QuickBooks"). The retrieval step sits behind `Index.search()`, so swapping in embeddings or a hybrid search later doesn't touch the rest.
 
+## Limitations & next steps
+
+- **Small, synthetic knowledge base.** Six articles about a fictional product. Thresholds (`min_score`, coverage) were tuned on it and will need re-tuning on real docs, which is what the eval set is for.
+- **Keyword retrieval has blind spots.** BM25 misses paraphrases with no shared words ("what file types work for my logo" vs. "PNG or SVG"); in offline mode those are handed off rather than answered. Embeddings or hybrid search would fix most of them.
+- **Guard rules are regex.** They catch common phrasings of refund requests, lockouts and escalation, not every way a customer can say it. In LLM mode, a classification step could replace them.
+- **English only**, and sessions live in memory, so they reset when the server restarts (tickets are persisted).
+- **No agent-side UI.** Tickets are in SQLite and pushed to Slack/Telegram; there's no inbox for agents to reply from.
+
+Next: hybrid search, persisting sessions, and a helpdesk integration (e.g. creating the ticket in Zendesk or Freshdesk instead of SQLite).
+
 ## About the data
 
 Everything in `sample-docs/` is synthetic. Ledgerly is not a real company; its prices, policies and email addresses were made up to exercise the assistant.
