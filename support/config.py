@@ -26,6 +26,12 @@ class Settings:
     model: str = "llama-3.1-8b-instant"
     timeout: float = 30.0
     top_k: int = 4
+    # "bm25" (default) or "hybrid". Hybrid embeds with SUPPORT_EMBED_MODEL on
+    # the same OpenAI-compatible API as the chat model.
+    search: str = "bm25"
+    embed_model: str = ""
+    # with a model, a strong vector match can pass the retrieval gate on its own
+    min_dense: float = 0.6
     # retrieval gate: below either of these we don't even try to answer
     min_score: float = 3.0
     min_coverage: float = 0.34
@@ -49,6 +55,10 @@ class Settings:
         s.api_base = env("SUPPORT_API_BASE", "")
         s.api_key = env("SUPPORT_API_KEY", "")
         s.model = env("SUPPORT_MODEL", s.model)
+        s.search = env("SUPPORT_SEARCH", s.search).lower()
+        s.embed_model = env("SUPPORT_EMBED_MODEL", "")
+        if env("SUPPORT_MIN_DENSE"):
+            s.min_dense = float(env("SUPPORT_MIN_DENSE"))
         s.webhook_url = env("HANDOFF_WEBHOOK_URL", "")
         s.telegram_token = env("TELEGRAM_BOT_TOKEN", "")
         s.telegram_chat_id = env("TELEGRAM_CHAT_ID", "")

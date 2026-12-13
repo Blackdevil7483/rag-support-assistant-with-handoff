@@ -25,7 +25,7 @@ flowchart TD
     A[Customer message] --> B{Guard checks}
     B -->|prompt injection| R[Polite refusal]
     B -->|wants a human, refund request,<br/>locked out, hacked, legal, angry| H
-    B --> C[BM25 search over<br/>doc sections]
+    B --> C[BM25 search over doc sections<br/>typo fix; optional hybrid with embeddings]
     C --> D{Strong enough match?}
     D -->|no match, off-topic| R2[Off-topic reply<br/>2nd time: handoff]
     D -->|weak match| H
@@ -130,17 +130,17 @@ Built from the conversation itself, not written by the model, so the agent can t
 
 ## Evaluation
 
-`eval/cases.jsonl` has 41 questions in four groups: questions the docs answer (with the section that should be cited and a key fact that must appear), questions the docs don't cover, situations that need a human, and off-topic or prompt-injection messages.
+`eval/cases.jsonl` has 43 questions in four groups: questions the docs answer (with the section that should be cited and a key fact that must appear), questions the docs don't cover, situations that need a human, and off-topic or prompt-injection messages.
 
 Offline results (`eval/report.md`):
 
 | Check | Result |
 |---|---|
-| answered correctly (right section cited, key fact present) | 24/24 |
+| answered correctly (right section cited, key fact present) | 26/26 |
 | handed off correctly (with the right reason) | 13/13 |
 | declined correctly (off-topic, injection) | 4/4 |
 | **answered when it should not** | **0/17** |
-| overall | 41/41 |
+| overall | 43/43 |
 
 CI runs the evaluation on every push and fails if the assistant answers even one question it should have handed off, or if overall accuracy drops below 85%. To be clear about the limits: the set is small and was written alongside the sample docs, so these numbers show the behaviour works as designed; they aren't a benchmark. Add your own cases when you swap in your own docs.
 
@@ -171,7 +171,8 @@ prompts/answer.txt  the answering prompt
 eval/cases.jsonl    evaluation set; eval/report.md is the latest offline run
 support/
   docs.py           Markdown -> sections split on headings
-  search.py         BM25 with light stemming and support synonyms
+  search.py         BM25 with stemming, synonyms and typo fixing; hybrid fusion
+  embed.py          OpenAI-compatible embeddings client with a disk cache
   guard.py          human / refund / security / injection checks
   assistant.py      the decision flow above
   handoff.py        summary, SQLite ticket queue, notifications
@@ -179,22 +180,36 @@ support/
   evaluate.py       scoring for the evaluation set
   server.py         JSON API
   cli.py            chat, ask, serve, eval, handoffs
-tests/              34 tests, model mocked, no network
+tests/              41 tests, model mocked, no network
 ```
 
-## Why BM25 and not embeddings
+## Search: BM25 by default, hybrid when you have embeddings
 
-For a few dozen to a few hundred help articles, keyword search with decent tokenisation is fast, free, deterministic and good at exact product terms ("SEPA", "2FA", "QuickBooks"). The retrieval step sits behind `Index.search()`, so swapping in embeddings or a hybrid search later doesn't touch the rest.
+For a few dozen to a few hundred help articles, keyword search with decent tokenisation is fast, free, deterministic and good at exact product terms ("SEPA", "2FA", "QuickBooks"), so BM25 is the default.
+
+**Typos.** Before searching, a word the docs never use is swapped for a doc word one keystroke away ("refnd" → "refund", "acount" → "account"). Only one edit, and never the first letter, so "weather" doesn't become "whether" and "iPhone" doesn't become "phone".
+
+**Hybrid search** (`SUPPORT_SEARCH=hybrid` plus `SUPPORT_EMBED_MODEL`): BM25 and embedding similarity each rank the sections, and the two lists are merged with reciprocal rank fusion. That catches paraphrases with no shared words ("what file types work for my logo" → the section that says "PNG or SVG"). Doc vectors are cached in `.embed-cache.json`, so the docs are embedded once.
+
+One rule keeps it safe: a match found only by vectors can reach the model, which can still say "not in the docs", but it never produces a quoted answer without one. Without a model, answers still need real keyword evidence.
+
+I also tried a free offline "embedding" with character n-grams. Typo questions scored barely above unrelated ones, so I dropped it in favour of the typo fix above.
+
+```env
+SUPPORT_SEARCH=hybrid
+SUPPORT_EMBED_MODEL=gemini-embedding-001   # Gemini's OpenAI endpoint; Ollama: nomic-embed-text
+# SUPPORT_MIN_DENSE=0.6                  # vector score that can pass the gate (model-dependent)
+```
 
 ## Limitations & next steps
 
 - **Small, synthetic knowledge base.** Six articles about a fictional product. Thresholds (`min_score`, coverage) were tuned on it and will need re-tuning on real docs, which is what the eval set is for.
-- **Keyword retrieval has blind spots.** BM25 misses paraphrases with no shared words ("what file types work for my logo" vs. "PNG or SVG"); in offline mode those are handed off rather than answered. Embeddings or hybrid search would fix most of them.
+- **Offline search is still keyword search.** Without an embedding model, paraphrases with no shared words are handed off rather than answered, and close calls can pick the wrong section ("how do I invoice a client" lands on "my client didn't receive the invoice"). Hybrid mode is the fix; its thresholds depend on the embedding model and aren't tuned yet, since the eval runs offline.
 - **Guard rules are regex.** They catch common phrasings of refund requests, lockouts and escalation, not every way a customer can say it. In LLM mode, a classification step could replace them.
 - **English only**, and sessions live in memory, so they reset when the server restarts (tickets are persisted).
 - **No agent-side UI.** Tickets are in SQLite and pushed to Slack/Telegram; there's no inbox for agents to reply from.
 
-Next: hybrid search, persisting sessions, and a helpdesk integration (e.g. creating the ticket in Zendesk or Freshdesk instead of SQLite).
+Next: an eval run in hybrid mode with a real embedding model, persisting sessions, and a helpdesk integration (e.g. creating the ticket in Zendesk or Freshdesk instead of SQLite).
 
 ## About the data
 

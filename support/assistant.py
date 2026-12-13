@@ -12,6 +12,7 @@ from .guard import check
 from .handoff import HandoffQueue, build_summary, notify
 from .llm import LLMClient, LLMError
 from .models import Reply, Session, Source
+from .embed import APIEmbedder
 from .search import Hit, Index, tokenize
 
 log = logging.getLogger(__name__)
@@ -54,13 +55,22 @@ def numbers_grounded(answer: str, context: str) -> bool:
 class Assistant:
     def __init__(self, settings: Settings, queue: HandoffQueue | None = None, llm: LLMClient | None = None):
         self.settings = settings
-        self.index = Index(load_docs(settings.docs_dir))
+        self.index = Index(load_docs(settings.docs_dir), embedder=self._embedder(settings))
         self.queue = queue or HandoffQueue(settings.db_path)
         self.llm = llm
         if self.llm is None and settings.llm_enabled:
             self.llm = LLMClient(settings)
         self.system_prompt = PROMPT_PATH.read_text(encoding="utf-8")
         self.sessions: dict[str, Session] = {}
+
+    @staticmethod
+    def _embedder(settings: Settings):
+        if settings.search != "hybrid":
+            return None
+        if settings.embed_model and settings.api_base:
+            return APIEmbedder(settings.api_base, settings.api_key, settings.embed_model)
+        log.warning("SUPPORT_SEARCH=hybrid needs SUPPORT_EMBED_MODEL and an API; using BM25 only")
+        return None
 
     # ------------------------------------------------------------------ public
 
@@ -105,7 +115,11 @@ class Assistant:
             return Reply(OFF_TOPIC, engine="guard")
 
         top = hits[0]
-        if top.score < self.settings.min_score or top.coverage < self.settings.min_coverage:
+        # a vector-only match may reach the model, which can still say "not in the docs";
+        # quoting sentences without a model needs real keyword evidence
+        strong_vector = bool(self.llm) and max(h.dense for h in hits) >= self.settings.min_dense
+        keyword_ok = top.score >= self.settings.min_score and top.coverage >= self.settings.min_coverage
+        if not keyword_ok and not strong_vector:
             log.info("retrieval too weak (score %.2f, coverage %.2f)", top.score, top.coverage)
             return self._handoff(session, "not_in_docs", hits, message)
 
